@@ -2,7 +2,8 @@
 
 A Yoke Plugin that reads the host's systemd journal: pages of entries selected by unit, priority, boot,
 time and text, the journal followed as it is written, and the most urgent entries reported as they come.
-It only reads.
+On a host with no journal it reads the kernel's ring and the files under `/var/log` behind the same
+contract. It only reads.
 
 | | |
 | --- | --- |
@@ -48,8 +49,42 @@ the account may read, so an interface that asked for a filtered page applies the
 `logs.entry.critical` is followed only while it is granted. Its detail carries `line`, the `priority`, the
 `unit`, the `cursor`, the `seqnum` and the `entry` whole, which is what an interface client receives.
 
-A unit is handed no `PATH`: journalctl is looked for at `/usr/bin/journalctl`, then `/bin/journalctl`. A
-host without it runs the unit, says so in its health, and fails every question as `unavailable`.
+A unit is handed no `PATH`: journalctl is looked for at `/usr/bin/journalctl`, then `/bin/journalctl`.
+
+## A host with no journal
+
+Where journalctl is not found, or where the unit's arguments say `--source files`, the Plugin reads the
+kernel's ring, `/dev/kmsg`, and syslog's files. By default these are `/var/log/messages`,
+`/var/log/syslog` and `/var/log/kern.log`, where present. `--file <path>`, as often as needed, names
+others. `kern.log` holds what the ring does, so it is left out where the ring can be read, unless it is
+named. `--source journal` keeps to the journal. `logs.status` says which `source` is read, its `sources`,
+the `filters` it applies, and `notes` on what it does not read.
+
+- **An entry keeps the journal's form.** A kernel entry has `_TRANSPORT=kernel`, `MESSAGE`, `PRIORITY`,
+  `SYSLOG_FACILITY`, `SYSLOG_IDENTIFIER=kernel` and the times. A line of a file has `_TRANSPORT=syslog`,
+  and `SYSLOG_IDENTIFIER` and `_PID` from its tag. A line no format reads is kept whole as `MESSAGE`.
+  `__CURSOR` is the Plugin's own, and opaque, as the journal's is.
+- **A priority is kept where the line carries one, and never guessed.** The ring always carries one.
+  BusyBox's syslogd writes `facility.level`, and RFC 5424 writes `<PRI>`. The traditional format of
+  rsyslog and sysklogd writes none. A `priority` filter on such a file answers `unsupported`, and
+  `logs.entry.critical` reports known priorities only.
+- **One log, numbered once.** At its start the Plugin reads the ring and each file after its rotated `.1`
+  (a compressed one is not read), and puts them in the order of their times. Then it adds each entry as
+  it is written. `__SEQNUM` is counted from the Plugin's start, across every source, so the join of
+  `logs.follow` and `logs.entries` holds as it does on the journal. The Plugin holds 16 MiB of entries at
+  most: past that the oldest leave, and `logs.status` says how many are held.
+- **Followed, never polled.** The ring is read blocking, and the files through inotify, a file renamed
+  and created again or truncated included.
+- **What the files cannot apply is said.** A `unit`, a `boot` other than `all`, the `user` scope,
+  `logs.units` and `logs.boots` answer `unsupported`. `identifier`, `priority` (as above), `kernel`,
+  `since`, `until` and `grep` apply.
+- **The ring may be closed to the account.** Under `kernel.dmesg_restrict` it needs `CAP_SYSLOG`;
+  `logs.permissions` says whether it opened, and so does each file. BusyBox's circular buffer, read by
+  `logread`, is not read by this version; where it is all there is, `logs.status` says so.
+
+This is the pool's rule for a host without the service a Plugin reads through: the Plugin reads what the
+kernel and the files hold, and says which source it uses. Where neither the ring nor any file can be read,
+the unit runs, says so in its health, and fails every question as `unavailable`.
 
 Take it into an application with `yoke-compose add plugin https://github.com/yoke-project/yoke-plugin-logs@<tag>`.
 Build it with `yoke-compose build`, and try it from `try/`.

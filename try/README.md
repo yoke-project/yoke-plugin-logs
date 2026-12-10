@@ -24,6 +24,10 @@ done
 ./run.sh --follow --seconds 10  # one line per answer, frame and event, in place of the panel
 ```
 
+To try the Plugin as it is on a host with no journal, give the unit `args: ["--source", "files"]` in
+`yoke.yaml`, and `"--file", "<path>"` for a file of your own: the panel's filter by unit is then answered
+`unsupported`, as the files name no unit.
+
 The unit reads the journal as the account that runs the Core: what that account may read is all the
 panel shows. `logs.permissions` says what it is.
 

@@ -1,8 +1,15 @@
-//! logs: the systemd journal as a Yoke Plugin unit.
+//! logs: the systemd journal as a Yoke Plugin unit, or, on a host with no journal, the kernel's ring and the
+//! files under `/var/log`.
+//!
+//! The unit's arguments: `--source journal|files` names the source, which is otherwise the journal where
+//! journalctl is found and the files where it is not; `--file <path>`, as often as needed, names the files
+//! that source reads, and changes nothing where the journal is read.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use logs::backend::{Follow, Journal, Journalctl, Start};
+use logs::backend::{Follow, Journal, JournalError, Journalctl, Start};
+use logs::files::{Files, Options};
 use logs::plugin::{declaration, handle, Logs, CRITICAL, CRITICAL_PRIORITY};
 use yoke_sdk::plugin::{start, Event};
 
@@ -20,9 +27,10 @@ async fn main() {
             std::process::exit(1);
         }
     };
-    let backend = Journalctl::find().map(|j| Arc::new(j) as Arc<dyn Journal>);
+    let backend = choose(std::env::args().skip(1).collect()).await;
     let (grade, line) = match &backend {
         Ok(j) => match j.status().await {
+            Ok(s) if s.source == "files" => (0, format!("{}: {}", s.version, s.sources.join(", "))),
             Ok(s) if s.newest.is_some() => (0, format!("the journal is readable ({})", s.version)),
             Ok(s) => (50, format!("{} reads no entry: the account may read none", s.journalctl)),
             Err(e) => (50, format!("the journal cannot be read: {e}")),
@@ -84,5 +92,32 @@ async fn main() {
                 return;
             }
         }
+    }
+}
+
+/// The source the arguments name, or the journal where journalctl is found and the files where it is not.
+async fn choose(args: Vec<String>) -> Result<Arc<dyn Journal>, JournalError> {
+    let (mut source, mut files) = (None, vec![]);
+    let mut it = args.into_iter();
+    while let Some(a) = it.next() {
+        match (a.as_str(), it.next()) {
+            ("--source", Some(s)) if s == "journal" || s == "files" => source = Some(s),
+            ("--file", Some(f)) if f.starts_with('/') => files.push(PathBuf::from(f)),
+            (a, v) => {
+                return Err(JournalError::Unavailable(format!(
+                    "the unit's arguments are refused at {a} {}: --source journal|files, --file <absolute path>",
+                    v.unwrap_or_default()
+                )))
+            }
+        }
+    }
+    let files_backend = || async { Files::start(Options::host(files.clone())).await.map(|f| f as Arc<dyn Journal>) };
+    match source.as_deref() {
+        Some("journal") => Journalctl::find().map(|j| Arc::new(j) as Arc<dyn Journal>),
+        Some(_) => files_backend().await,
+        None => match Journalctl::find() {
+            Ok(j) => Ok(Arc::new(j) as Arc<dyn Journal>),
+            Err(_) => files_backend().await,
+        },
     }
 }

@@ -1,4 +1,4 @@
-//! The systemd journal, read through journalctl.
+//! The systemd journal, read through journalctl; where there is none, `files` reads what the host keeps.
 //!
 //! [`Journalctl`] asks journalctl for a page of entries, the units and the boots the journal holds, and
 //! follows the journal as it is written: `journalctl --follow` waits on the journal's own notification of
@@ -150,7 +150,18 @@ pub struct Status {
     pub version: String,
     /// The newest entry the account may read.
     pub newest: Option<Entry>,
+    /// `journal`, or `files` where there is none.
+    pub source: String,
+    /// What is read: journalctl, or the kernel's ring and the files.
+    pub sources: Vec<String>,
+    /// The filters of `logs.entries` the source applies.
+    pub filters: Vec<String>,
+    /// What a person should know of what is read and what is not.
+    pub notes: Vec<String>,
 }
+
+/// The filters the journal applies: all of them.
+pub const JOURNAL_FILTERS: [&str; 9] = ["scope", "unit", "identifier", "priority", "boot", "kernel", "since", "until", "grep"];
 
 #[async_trait]
 pub trait Journal: Send + Sync + 'static {
@@ -538,7 +549,15 @@ impl Journal for Journalctl {
         let mut a = base();
         a.push("--lines=1".into());
         let newest = self.read(&a, 1).await?.first().and_then(|l| parse_line(l));
-        Ok(Status { journalctl: self.path.display().to_string(), version, newest })
+        Ok(Status {
+            journalctl: self.path.display().to_string(),
+            version,
+            newest,
+            source: "journal".into(),
+            sources: vec![self.path.display().to_string()],
+            filters: JOURNAL_FILTERS.iter().map(|f| f.to_string()).collect(),
+            notes: vec![],
+        })
     }
 
     async fn permissions(&self) -> Vec<Permission> {

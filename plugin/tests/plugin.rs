@@ -116,6 +116,7 @@ impl Journal for Fake {
             journalctl: "/usr/bin/journalctl".into(),
             version: "systemd 262".into(),
             newest: self.journal.lock().unwrap().last().cloned(),
+            ..Default::default()
         })
     }
     async fn permissions(&self) -> Vec<Permission> {

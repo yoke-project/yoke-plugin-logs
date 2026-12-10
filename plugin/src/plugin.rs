@@ -417,7 +417,11 @@ impl Logs {
                 let s = self.journal()?.status().await?;
                 json!({
                     "schema": SCHEMA,
-                    "journalctl": s.journalctl,
+                    "source": s.source,
+                    "sources": s.sources,
+                    "filters": s.filters,
+                    "notes": s.notes,
+                    "journalctl": (!s.journalctl.is_empty()).then_some(&s.journalctl),
                     "version": s.version,
                     "following": self.flowing(),
                     "newest": s.newest.as_ref().map(|e| json!({
