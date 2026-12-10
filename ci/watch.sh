@@ -70,7 +70,6 @@ if probe "$instance" > "$work/why"; then verdict="pass  $CASE"; else verdict="FA
 kill -INT "$running" 2>/dev/null
 for _ in $(seq 1 30); do kill -0 "$running" 2>/dev/null || break; sleep 1; done
 
-# std: yoke-plugin-logs:the-watch.02
 FILES=yoke-plugin-logs:the-watch.02
 app="$work/files"
 mkdir -p "$app"
@@ -78,6 +77,7 @@ cp -r try/yoke.yaml try/plugins.yaml try/components try/manifests "$app/"
 log="$work/sys.log"
 printf 'Dec 10 10:00:00 board daemon.err watchd[7]: written before the start\n' > "$log"
 sed -i "s|^    exec: components/plugins/logs$|&\\n    args: [\"--source\", \"files\", \"--file\", \"$log\"]|" "$app/yoke.yaml"
+# std: yoke-plugin-logs:the-watch.02
 files() { # <instance>; says why on a failure
   for capability in query.logs.status.answer query.logs.entries.answer; do
     yoke plugin grant com.yoke.logs "$capability" --instance "$1" > /dev/null || { echo "the grant was refused"; return 1; }
